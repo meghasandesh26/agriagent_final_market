@@ -16,7 +16,7 @@ Original file is located at
 
 # -*- coding: utf-8 -*-
 
-!pip install streamlit requests pandas numpy plotly
+# Install once in your environment: pip install streamlit requests pandas numpy plotly
 
 # ============================================================
 # AGRIAGENT - FARMER MARKET & ELECTRICITY INTELLIGENCE
@@ -29,6 +29,7 @@ import requests
 import pandas as pd
 import numpy as np
 import plotly.express as px
+from agent_router import route_query, run_market_agent
 from datetime import date
 
 # ------------------------------------------------------------
@@ -41,7 +42,7 @@ st.set_page_config(
     layout="wide"
 )
 
-MANDI_API = "https://mandi-api.vercel.app/v1"
+MANDI_API = "https://mandi-api.onrender.com/v1"
 
 NPP_URL = "https://npp.gov.in/landing-home"
 CEA_URL = "https://cea.nic.in/"
@@ -205,12 +206,66 @@ page = st.sidebar.radio(
         "Electricity Intelligence",
         "Farm Profit Analysis",
         "Decision Support",
-        "Data & Reports"
+        "Data & Reports",
+        "Ask AgriAgent"
     ]
 )
 
 # ------------------------------------------------------------
-# 6. HOME DASHBOARD
+# 6. QUERY-DRIVEN AGENT INTERFACE
+# ------------------------------------------------------------
+
+if page == "Ask AgriAgent":
+
+    st.subheader("💬 Ask AgriAgent")
+    st.caption("Your question is routed to only the relevant agent. Market questions do not start the infrastructure agent.")
+
+    farmer_query = st.text_area(
+        "Enter your agricultural question",
+        value="What is the current tomato price in Mandya APMC?",
+        height=90,
+        key="agriagent_query"
+    )
+
+    if st.button("Run AgriAgent", type="primary", key="run_agriagent_query"):
+        if not farmer_query.strip():
+            st.warning("Please enter a question.")
+        else:
+            selected_agents = route_query(farmer_query)
+            st.write("**Selected agent(s):** " + ", ".join(selected_agents))
+
+            if selected_agents == ["market"]:
+                with st.spinner("Market Agent is retrieving APMC price records..."):
+                    result = run_market_agent(
+                        farmer_query,
+                        get_prices=get_mandi_prices,
+                        default_state=state
+                    )
+
+                if result["status"] == "success":
+                    st.success("Market Agent completed. Infrastructure Agent was not executed.")
+                    st.write(result["answer"])
+                    if result.get("records"):
+                        st.dataframe(pd.DataFrame(result["records"]), use_container_width=True)
+                    st.caption(result.get("freshness_note", ""))
+                else:
+                    st.warning(result["answer"])
+                    if result.get("error"):
+                        st.error(result["error"])
+
+            elif selected_agents == ["infrastructure"]:
+                st.info("This is an infrastructure question. The Infrastructure Agent should handle it. No Market Agent was executed.")
+                st.warning("Connect the existing infrastructure agent's callable run function to the router to enable its live response.")
+
+            elif set(selected_agents) == {"market", "infrastructure"}:
+                st.info("This question needs both agents. Each agent should run once and the supervisor should combine their results.")
+                st.warning("The market and infrastructure runners must both be connected to enable combined execution.")
+
+            else:
+                st.info("The query could not be assigned to Market or Infrastructure. Please mention APMC/price/crop or electricity/power/solar/irrigation.")
+
+# ------------------------------------------------------------
+# 7. HOME DASHBOARD
 # ------------------------------------------------------------
 
 if page == "Home Dashboard":
