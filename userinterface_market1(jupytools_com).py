@@ -218,7 +218,7 @@ page = st.sidebar.radio(
 if page == "Ask AgriAgent":
 
     st.subheader("💬 Ask AgriAgent")
-    st.caption("Your question is routed to only the relevant agent. Market questions do not start the infrastructure agent.")
+    st.caption("Ask about markets, electricity, solar, irrigation, farm profit, storage, schemes, or AgriAgent's own agents.")
 
     farmer_query = st.text_area(
         "Enter your agricultural question",
@@ -231,38 +231,49 @@ if page == "Ask AgriAgent":
         if not farmer_query.strip():
             st.warning("Please enter a question.")
         else:
+            from agent_router import route_query, run_market_agent, run_infrastructure_agent, answer_agent_info
             selected_agents = route_query(farmer_query)
             st.write("**Selected agent(s):** " + ", ".join(selected_agents))
 
-            if selected_agents == ["market"]:
+            results = []
+            if "agent_info" in selected_agents:
+                results.append(("AgriAgent Knowledge", answer_agent_info(farmer_query)))
+
+            if "market" in selected_agents:
                 with st.spinner("Market Agent is retrieving APMC price records..."):
-                    result = run_market_agent(
+                    market_result = run_market_agent(
                         farmer_query,
                         get_prices=get_mandi_prices,
                         default_state=state
                     )
+                results.append(("Market Agent", market_result))
 
-                if result["status"] == "success":
-                    st.success("Market Agent completed. Infrastructure Agent was not executed.")
-                    st.write(result["answer"])
-                    if result.get("records"):
-                        st.dataframe(pd.DataFrame(result["records"]), use_container_width=True)
-                    st.caption(result.get("freshness_note", ""))
+            if "infrastructure" in selected_agents:
+                with st.spinner("Infrastructure Agent is retrieving electricity information..."):
+                    infra_result = run_infrastructure_agent(farmer_query)
+                results.append(("Infrastructure Agent", infra_result))
+
+            if "general" in selected_agents:
+                results.append(("AgriAgent", {
+                    "status": "needs_clarification",
+                    "answer": "I can help with Karnataka market prices, APMC comparisons, crop profit, electricity, CEA power reports, solar pumps, irrigation, storage, schemes, and AgriAgent architecture. Please ask a question in one of these areas."
+                }))
+
+            for agent_name, result in results:
+                st.markdown(f"### {agent_name}")
+                status = result.get("status", "unknown") if isinstance(result, dict) else "success"
+                if status == "success":
+                    st.success(result.get("answer", "Completed."))
                 else:
-                    st.warning(result["answer"])
-                    if result.get("error"):
-                        st.error(result["error"])
-
-            elif selected_agents == ["infrastructure"]:
-                st.info("This is an infrastructure question. The Infrastructure Agent should handle it. No Market Agent was executed.")
-                st.warning("Connect the existing infrastructure agent's callable run function to the router to enable its live response.")
-
-            elif set(selected_agents) == {"market", "infrastructure"}:
-                st.info("This question needs both agents. Each agent should run once and the supervisor should combine their results.")
-                st.warning("The market and infrastructure runners must both be connected to enable combined execution.")
-
-            else:
-                st.info("The query could not be assigned to Market or Infrastructure. Please mention APMC/price/crop or electricity/power/solar/irrigation.")
+                    st.warning(result.get("answer", str(result)))
+                if isinstance(result, dict) and result.get("records"):
+                    st.dataframe(pd.DataFrame(result["records"]), use_container_width=True)
+                if isinstance(result, dict) and result.get("error"):
+                    st.error(result["error"])
+                if isinstance(result, dict) and result.get("source"):
+                    st.caption("Source: " + str(result["source"]))
+                if isinstance(result, dict) and result.get("note"):
+                    st.caption(result["note"])
 
 # ------------------------------------------------------------
 # 7. HOME DASHBOARD
